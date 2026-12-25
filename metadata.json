@@ -1,0 +1,6 @@
+{
+  "name": "Test yourself",
+  "description": "Offline bilingual (Bengali & English) university admission prep app for CU & GST with Smart Book Scanner, on-device OCR, 6-point MCQ validation, custom mock exams, and 7 themes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -343,9 +343,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             st.copy(
                 drafts = st.drafts.map { d ->
                     if (d.id == draftId) {
+                        val hasAllDistinctOptions = d.options.size == 4 &&
+                            d.options.all { it.isNotBlank() } &&
+                            d.options.map { it.trim().lowercase() }.distinct().size == 4
                         val updated = d.copy(
                             correctIndex = optionIndex,
                             hasPrintedAnswerKey = true,
+                            needsManual = if (d.sourceType == com.example.model.ScanSourceType.ORIGINAL_4OPT && hasAllDistinctOptions) false else d.needsManual,
                             flagReasons = d.flagReasons.filterNot { it.contains("No printed answer key") }
                         )
                         updated.copy(validationReport = SmartMcqEngine.validateDraft(updated))
@@ -356,9 +360,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun editDraft(updatedDraft: DraftMcq) {
-        val revalidated = updatedDraft.copy(
-            validationReport = SmartMcqEngine.validateDraft(updatedDraft),
-            needsManual = false
+        val cleaned = updatedDraft.copy(
+            needsManual = false,
+            flagReasons = updatedDraft.flagReasons.filterNot {
+                it.contains("No printed answer key") ||
+                    it.contains("Category unknown") ||
+                    it.contains("missing distractors")
+            }
+        )
+        val revalidated = cleaned.copy(
+            validationReport = SmartMcqEngine.validateDraft(cleaned)
         )
         scanState.update { st ->
             st.copy(drafts = st.drafts.map { if (it.id == updatedDraft.id) revalidated else it })

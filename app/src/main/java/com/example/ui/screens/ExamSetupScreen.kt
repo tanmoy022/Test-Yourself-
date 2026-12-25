@@ -60,6 +60,7 @@ import com.example.model.QuestionItem
 import com.example.ui.i18n.Strings
 import com.example.ui.theme.LocalAppPalette
 import com.example.ui.theme.MonoNumericStyle
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -353,7 +354,7 @@ fun ExamSetupScreen(
                     }
 
                     Text(
-                        text = "${Strings.t(language, "প্রতি সঠিক উত্তর", "Per correct")}: +${String.format("%.2f", effectiveCorrectMark)}",
+                        text = "${Strings.t(language, "প্রতি সঠিক উত্তর", "Per correct")}: +${String.format(Locale.US, "%.2f", effectiveCorrectMark)}",
                         style = MonoNumericStyle.copy(fontSize = 12.sp),
                         color = palette.textMuted
                     )
@@ -484,7 +485,7 @@ private fun MarkingStepper(
             Icon(Icons.Rounded.Remove, contentDescription = "Decrease", tint = palette.text)
         }
         Text(
-            text = String.format("%.2f", value),
+            text = String.format(Locale.US, "%.2f", value),
             style = MonoNumericStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Bold),
             color = palette.primary
         )

@@ -21,10 +21,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material.icons.rounded.School
@@ -56,6 +56,7 @@ import com.example.ui.i18n.Strings
 import com.example.ui.state.MainUiState
 import com.example.ui.theme.LocalAppPalette
 import com.example.ui.theme.MonoNumericStyle
+import java.util.Locale
 
 @Composable
 fun HomeScreen(
@@ -167,7 +168,7 @@ fun HomeScreen(
                         )
                         StatMiniPill(
                             label = Strings.t(lang, "গড় নির্ভুলতা", "Accuracy"),
-                            value = "${String.format("%.0f", avgAccuracy)}%",
+                            value = "${String.format(Locale.US, "%.0f", avgAccuracy)}%",
                             accent = palette.success,
                             modifier = Modifier.weight(1f)
                         )
@@ -302,7 +303,7 @@ fun HomeScreen(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     QuickActionTile(
-                        icon = Icons.Rounded.MenuBook,
+                        icon = Icons.AutoMirrored.Rounded.MenuBook,
                         title = Strings.t(lang, "প্রশ্নব্যাংক", "Question Bank"),
                         subtitle = "$totalQuestions ${Strings.t(lang, "টি প্রশ্ন", "saved")}",
                         tint = palette.success,

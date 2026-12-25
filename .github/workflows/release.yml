@@ -1,0 +1,198 @@
+name: Publish Signed Release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Release tag (e.g. v1.0.0 — must match VERSION)'
+        required: true
+        type: string
+      release_title:
+        description: 'Optional release title (defaults to "Test Yourself <tag>")'
+        required: false
+        type: string
+      prerelease:
+        description: 'Mark GitHub Release as pre-release'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+jobs:
+  publish-release:
+    name: Build, Verify & Publish Signed Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate required release signing secrets
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          MISSING=""
+          [ -z "$KEYSTORE_BASE64" ] && MISSING="$MISSING KEYSTORE_BASE64"
+          [ -z "$STORE_PASSWORD" ] && MISSING="$MISSING STORE_PASSWORD"
+          [ -z "$KEY_PASSWORD" ] && MISSING="$MISSING KEY_PASSWORD"
+          [ -z "$KEY_ALIAS" ] && MISSING="$MISSING KEY_ALIAS"
+          if [ -n "$MISSING" ]; then
+            echo "ERROR: Public releases require ALL signing secrets. Missing:$MISSING" >&2
+            echo "Refusing to fall back to a Debug APK for a public GitHub Release." >&2
+            exit 1
+          fi
+          if [ "$KEY_ALIAS" != "upload" ]; then
+            echo "ERROR: app/build.gradle.kts signingConfigs.release expects keyAlias 'upload', got '$KEY_ALIAS'." >&2
+            exit 1
+          fi
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Cache Gradle packages
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure Android SDK licenses and build tools are installed
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [ -z "$SDK_ROOT" ]; then
+            echo "ERROR: ANDROID_SDK_ROOT / ANDROID_HOME is not set" >&2
+            exit 1
+          fi
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-37" "build-tools;37.0.0" || sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Validate version files and release tag
+        id: version
+        env:
+          INPUT_TAG: ${{ inputs.release_tag }}
+          INPUT_TITLE: ${{ inputs.release_title }}
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          VER=$(tr -d '[:space:]' < VERSION)
+          PROP_VER=$(grep '^VERSION_NAME=' version.properties | cut -d'=' -f2- | tr -d '[:space:]')
+          if [ -z "$VER" ] || [ "$VER" != "$PROP_VER" ]; then
+            echo "ERROR: VERSION ($VER) does not match version.properties VERSION_NAME ($PROP_VER)" >&2
+            exit 1
+          fi
+          if [ "$INPUT_TAG" != "v${VER}" ]; then
+            echo "ERROR: Input tag '$INPUT_TAG' must match 'v${VER}' from VERSION / version.properties" >&2
+            exit 1
+          fi
+          TITLE="${INPUT_TITLE:-Test Yourself ${INPUT_TAG}}"
+          echo "name=$VER" >> "$GITHUB_OUTPUT"
+          echo "tag=$INPUT_TAG" >> "$GITHUB_OUTPUT"
+          echo "title=$TITLE" >> "$GITHUB_OUTPUT"
+
+      - name: Decode release keystore securely
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > my-upload-key.jks
+          if [ ! -s my-upload-key.jks ]; then
+            echo "ERROR: Decoded release keystore is empty" >&2
+            exit 1
+          fi
+          keytool -list -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null
+
+      - name: Run unit tests & Android Lint
+        run: |
+          set -euo pipefail
+          ./gradlew :app:testDebugUnitTest --stacktrace
+          ./gradlew :app:lintDebug --stacktrace
+
+      - name: Build Signed Release APK
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYSTORE_PATH="$PWD/my-upload-key.jks" ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Verify Signed Release APK & prepare versioned output
+        id: apk
+        run: |
+          set -euo pipefail
+          SRC_APK="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$SRC_APK" ] || [ ! -s "$SRC_APK" ]; then
+            echo "ERROR: Release APK missing or empty at $SRC_APK" >&2
+            exit 1
+          fi
+
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          BT_DIR=$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          AAPT="$BT_DIR/aapt"
+          APKSIGNER="$BT_DIR/apksigner"
+
+          BADGING=$("$AAPT" dump badging "$SRC_APK")
+          PKG=$(echo "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)
+          if [ "$PKG" != "com.testyourself.admission" ]; then
+            echo "ERROR: Expected package 'com.testyourself.admission', got '$PKG'" >&2
+            exit 1
+          fi
+
+          CERT_OUT=$("$APKSIGNER" verify --verbose --print-certs "$SRC_APK")
+          echo "$CERT_OUT"
+          if echo "$CERT_OUT" | grep -qi "CN=Android Debug"; then
+            echo "ERROR: Refusing to publish APK signed with a Debug certificate!" >&2
+            exit 1
+          fi
+
+          OUT_APK="TestYourself-v${{ steps.version.outputs.name }}.apk"
+          OUT_LOWER="$(printf '%s' "$OUT_APK" | tr '[:upper:]' '[:lower:]')"
+          case "$OUT_LOWER" in
+            *debug*)
+              echo "ERROR: Output APK filename ($OUT_APK) must not contain 'debug'" >&2
+              exit 1
+              ;;
+          esac
+
+          cp "$SRC_APK" "$OUT_APK"
+          sha256sum "$OUT_APK" > "${OUT_APK}.sha256"
+          ls -lh "$OUT_APK" "${OUT_APK}.sha256"
+          echo "apk_path=$OUT_APK" >> "$GITHUB_OUTPUT"
+          echo "sha_path=${OUT_APK}.sha256" >> "$GITHUB_OUTPUT"
+
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          set -euo pipefail
+          VER="${{ steps.version.outputs.name }}"
+          awk -v ver="$VER" '
+            $0 ~ "^## \\[" ver "\\]" { flag=1; next }
+            $0 ~ "^## \\[" { flag=0 }
+            flag { print }
+          ' CHANGELOG.md > release_notes.md || true
+          if [ ! -s release_notes.md ]; then
+            echo "Release Test Yourself v${VER}" > release_notes.md
+          fi
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: ${{ steps.version.outputs.title }}
+          body_path: release_notes.md
+          prerelease: ${{ inputs.prerelease }}
+          files: |
+            ${{ steps.apk.outputs.apk_path }}
+            ${{ steps.apk.outputs.sha_path }}
+
+      - name: Cleanup temporary keystore and notes
+        if: always()
+        run: rm -f my-upload-key.jks release_notes.md

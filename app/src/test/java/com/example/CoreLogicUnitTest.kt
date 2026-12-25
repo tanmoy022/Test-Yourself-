@@ -169,4 +169,39 @@ class CoreLogicUnitTest {
         assertEquals("backup_q1", restored.questions.first().id)
         assertTrue(restored.questions.first().isBookmarked)
     }
+
+    @Test
+    fun `full-text answer starting with option letter resolves accurately`() {
+        val sample = """
+            Which element has atomic number 6?
+            A) Nitrogen
+            B) Oxygen
+            C) Boron
+            D) Carbon
+            Answer: Carbon
+        """.trimIndent()
+
+        val drafts = SmartMcqEngine.parseTextToDrafts(sample)
+        assertEquals(1, drafts.size)
+        assertEquals(3, drafts.first().correctIndex) // D) Carbon, NOT C) Boron
+    }
+
+    @Test
+    fun `philosophy question is not misclassified as Chemistry via ph substring`() {
+        val sample = """
+            Who wrote the classic book of Philosophy?
+            Ans: Aristotle
+        """.trimIndent()
+
+        val drafts = SmartMcqEngine.parseTextToDrafts(sample)
+        assertEquals(1, drafts.size)
+        assertEquals("General Knowledge", drafts.first().subject)
+    }
+
+    @Test
+    fun `round2 safely handles NaN and Infinity`() {
+        assertEquals(0.0, ExamScorer.round2(Double.NaN), 0.0)
+        assertEquals(0.0, ExamScorer.round2(Double.POSITIVE_INFINITY), 0.0)
+        assertEquals(12.35, ExamScorer.round2(12.345), 0.001)
+    }
 }

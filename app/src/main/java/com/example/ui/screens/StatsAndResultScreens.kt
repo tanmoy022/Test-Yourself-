@@ -20,14 +20,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.TrendingDown
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Replay
-import androidx.compose.material.icons.rounded.TrendingDown
-import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -109,7 +109,7 @@ fun StatsScreen(
                 )
                 StatMiniPill(
                     label = Strings.t(language, "নির্ভুলতা", "Accuracy"),
-                    value = "${String.format("%.0f", overallAcc)}%",
+                    value = "${String.format(Locale.US, "%.0f", overallAcc)}%",
                     accent = palette.soft,
                     modifier = Modifier.weight(1f)
                 )
@@ -225,7 +225,7 @@ fun StatsScreen(
                                 color = palette.primary
                             )
                             Text(
-                                text = "${String.format("%.1f", res.percentage)}%",
+                                text = "${String.format(Locale.US, "%.1f", res.percentage)}%",
                                 style = MonoNumericStyle.copy(fontSize = 11.sp),
                                 color = palette.success
                             )
@@ -305,7 +305,7 @@ fun ResultDetailScreen(
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                text = "${String.format("%.1f", result.percentage)}%",
+                                text = "${String.format(Locale.US, "%.1f", result.percentage)}%",
                                 style = MonoNumericStyle.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold),
                                 color = palette.success
                             )
@@ -321,7 +321,7 @@ fun ResultDetailScreen(
                         StatMiniPill(Strings.t(language, "সঠিক", "Correct"), "${result.correctCount}", palette.success, Modifier.weight(1f))
                         StatMiniPill(Strings.t(language, "ভুল", "Wrong"), "${result.wrongCount}", palette.danger, Modifier.weight(1f))
                         StatMiniPill(Strings.t(language, "বাদ", "Skipped"), "${result.skippedCount}", palette.warning, Modifier.weight(1f))
-                        StatMiniPill(Strings.t(language, "নির্ভুলতা", "Acc."), "${String.format("%.0f", result.accuracy)}%", palette.soft, Modifier.weight(1f))
+                        StatMiniPill(Strings.t(language, "নির্ভুলতা", "Acc."), "${String.format(Locale.US, "%.0f", result.accuracy)}%", palette.soft, Modifier.weight(1f))
                     }
                 }
             }
@@ -340,7 +340,7 @@ fun ResultDetailScreen(
                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
-                                imageVector = if (up) Icons.Rounded.TrendingUp else Icons.Rounded.TrendingDown,
+                                imageVector = if (up) Icons.AutoMirrored.Rounded.TrendingUp else Icons.AutoMirrored.Rounded.TrendingDown,
                                 contentDescription = null,
                                 tint = if (up) palette.success else palette.danger
                             )
@@ -368,7 +368,7 @@ fun ResultDetailScreen(
                             )
                             StatMiniPill(
                                 label = Strings.t(language, "নির্ভুলতা Δ", "Acc. Δ"),
-                                value = "$signAcc${String.format("%.1f", delta.accuracyDiff)}%",
+                                value = "$signAcc${String.format(Locale.US, "%.1f", delta.accuracyDiff)}%",
                                 accent = if (delta.accuracyDiff >= 0) palette.success else palette.danger,
                                 modifier = Modifier.weight(1f)
                             )

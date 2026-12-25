@@ -1,0 +1,313 @@
+name: Android CI (Debug & Optional Release)
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  debug-build:
+    name: Build & Verify Debug APK
+    runs-on: ubuntu-latest
+    outputs:
+      has_release_secrets: ${{ steps.check_secrets.outputs.all_set }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Cache Gradle packages
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Print build environment diagnostics
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          echo "=== Java ==="
+          java -version
+          echo "=== Gradle Wrapper ==="
+          ./gradlew --version
+          echo "=== Project Version ==="
+          cat version.properties
+          echo "=== Firebase config check ==="
+          if [ -f app/google-services.json ]; then
+            echo "Found app/google-services.json"
+          else
+            echo "INFO: app/google-services.json is not present (expected — app is offline-first with googleServices.missing.passthrough=true)."
+          fi
+
+      - name: Install required Android SDK components
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [ -z "$SDK_ROOT" ]; then
+            echo "ERROR: ANDROID_SDK_ROOT / ANDROID_HOME is not set" >&2
+            exit 1
+          fi
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-37" "build-tools;37.0.0" || sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Ensure temporary debug keystore exists on runner
+        id: debug_ks
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ ! -f debug.keystore ]; then
+            if [ -n "${DEBUG_KEYSTORE_BASE64}" ]; then
+              echo "Decoding DEBUG_KEYSTORE_BASE64 secret into temporary debug.keystore..."
+              printf '%s' "${DEBUG_KEYSTORE_BASE64}" | tr -d '[:space:]' | base64 --decode > debug.keystore
+            else
+              echo "Generating temporary debug.keystore for CI runner..."
+              keytool -genkeypair -noprompt \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
+            fi
+            echo "created_temp=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Using existing debug.keystore."
+            echo "created_temp=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest --stacktrace
+
+      - name: Run Android Lint
+        run: ./gradlew :app:lintDebug --stacktrace
+
+      - name: Build Debug APK
+        run: ./gradlew :app:assembleDebug --stacktrace
+
+      - name: Verify Debug APK (manifest, package, SDK, ABIs, signature)
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -f "$APK" ] || [ ! -s "$APK" ]; then
+            echo "ERROR: Debug APK missing or empty at $APK" >&2
+            exit 1
+          fi
+
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          BT_DIR=$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          if [ -z "$BT_DIR" ]; then
+            echo "ERROR: Android SDK build-tools not found under $SDK_ROOT/build-tools" >&2
+            exit 1
+          fi
+          AAPT="$BT_DIR/aapt"
+          [ -x "$BT_DIR/aapt2" ] && AAPT2="$BT_DIR/aapt2" || AAPT2=""
+          APKSIGNER="$BT_DIR/apksigner"
+
+          if [ ! -x "$AAPT" ] || [ ! -x "$APKSIGNER" ]; then
+            echo "ERROR: Required verification tools (aapt / apksigner) not found in $BT_DIR" >&2
+            exit 1
+          fi
+
+          echo "=== File Info ==="
+          ls -lh "$APK"
+          sha256sum "$APK"
+
+          echo "=== Package & SDK Badging ==="
+          BADGING=$("$AAPT" dump badging "$APK")
+          echo "$BADGING" | head -n 15
+
+          PKG=$(echo "$BADGING" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)
+          MIN_SDK=$(echo "$BADGING" | sed -n "s/^sdkVersion:'\([^']*\)'.*/\1/p" | head -n 1)
+          TARGET_SDK=$(echo "$BADGING" | sed -n "s/^targetSdkVersion:'\([^']*\)'.*/\1/p" | head -n 1)
+          NATIVE_CODE=$(echo "$BADGING" | grep '^native-code:' || echo "native-code: (universal / none)")
+
+          echo "Detected package=$PKG minSdk=$MIN_SDK targetSdk=$TARGET_SDK"
+          echo "$NATIVE_CODE"
+
+          if [ "$PKG" != "com.testyourself.admission" ]; then
+            echo "ERROR: Expected package 'com.testyourself.admission', got '$PKG'" >&2
+            exit 1
+          fi
+
+          if [ -z "$MIN_SDK" ] || [ -z "$TARGET_SDK" ]; then
+            echo "ERROR: Missing minSdkVersion or targetSdkVersion in APK badging" >&2
+            exit 1
+          fi
+
+          echo "=== AndroidManifest.xml Check ==="
+          if [ -n "$AAPT2" ]; then
+            "$AAPT2" dump xmltree "$APK" --file AndroidManifest.xml | head -n 25
+          else
+            "$AAPT" dump xmltree "$APK" AndroidManifest.xml | head -n 25
+          fi
+
+          echo "=== Signature Verification ==="
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+
+          {
+            echo "## Debug APK Verification Passed"
+            echo "- **File:** \`$APK\`"
+            echo "- **Package:** \`$PKG\`"
+            echo "- **minSdk / targetSdk:** \`$MIN_SDK / $TARGET_SDK\`"
+            echo "- **ABIs:** \`$NATIVE_CODE\`"
+            echo "- **Note:** Automated verification checks package, manifest, ABIs, and signature; physical/emulator installation testing was not executed on this headless runner."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload verified Debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Test-Yourself-Debug-APK
+          if-no-files-found: error
+          path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload Lint HTML report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Test-Yourself-Lint-Report
+          if-no-files-found: ignore
+          path: app/build/reports/lint-results-debug.html
+
+      - name: Check whether release signing secrets are configured
+        id: check_secrets
+        if: success()
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          MISSING=""
+          [ -z "$KEYSTORE_BASE64" ] && MISSING="$MISSING KEYSTORE_BASE64"
+          [ -z "$STORE_PASSWORD" ] && MISSING="$MISSING STORE_PASSWORD"
+          [ -z "$KEY_PASSWORD" ] && MISSING="$MISSING KEY_PASSWORD"
+          [ -z "$KEY_ALIAS" ] && MISSING="$MISSING KEY_ALIAS"
+          if [ -z "$MISSING" ]; then
+            echo "all_set=true" >> "$GITHUB_OUTPUT"
+            echo "All 4 release signing secrets are configured."
+          else
+            echo "all_set=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping optional release build. Missing secrets:$MISSING"
+            {
+              echo "## Optional Release Build Skipped"
+              echo "Missing GitHub Actions secrets:\`$MISSING\`."
+              echo "Configure all 4 secrets (\`KEYSTORE_BASE64\`, \`STORE_PASSWORD\`, \`KEY_PASSWORD\`, \`KEY_ALIAS\`) to enable signed Release APK builds."
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Cleanup temporary debug keystore
+        if: always() && steps.debug_ks.outputs.created_temp == 'true'
+        run: rm -f debug.keystore
+
+  release-build-if-configured:
+    name: Build & Verify Signed Release APK (if secrets set)
+    needs: debug-build
+    if: needs.debug-build.outputs.has_release_secrets == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21 (Temurin)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Cache Gradle packages
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure Android SDK licenses and build tools are installed
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          if [ -z "$SDK_ROOT" ]; then
+            echo "ERROR: ANDROID_SDK_ROOT / ANDROID_HOME is not set" >&2
+            exit 1
+          fi
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-37" "build-tools;37.0.0" || sdkmanager "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Decode release keystore and validate alias
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          chmod +x ./gradlew
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > my-upload-key.jks
+          if [ ! -s my-upload-key.jks ]; then
+            echo "ERROR: Decoded release keystore is empty" >&2
+            exit 1
+          fi
+          keytool -list -keystore my-upload-key.jks -storepass "$STORE_PASSWORD" -alias "$KEY_ALIAS" > /dev/null
+          if [ "$KEY_ALIAS" != "upload" ]; then
+            echo "ERROR: app/build.gradle.kts signingConfigs.release expects keyAlias 'upload', but secret KEY_ALIAS is '$KEY_ALIAS'. Recreate/re-alias your keystore to 'upload' so Gradle signing remains consistent." >&2
+            exit 1
+          fi
+
+      - name: Build Signed Release APK
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          KEYSTORE_PATH="$PWD/my-upload-key.jks" ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Verify Signed Release APK
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK" ] || [ ! -s "$APK" ]; then
+            echo "ERROR: Release APK missing or empty at $APK" >&2
+            exit 1
+          fi
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          BT_DIR=$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
+          AAPT="$BT_DIR/aapt"
+          APKSIGNER="$BT_DIR/apksigner"
+
+          PKG=$("$AAPT" dump badging "$APK" | sed -n "s/^package: name='\([^']*\)'.*/\1/p" | head -n 1)
+          if [ "$PKG" != "com.testyourself.admission" ]; then
+            echo "ERROR: Expected package 'com.testyourself.admission', got '$PKG'" >&2
+            exit 1
+          fi
+          CERT_OUT=$("$APKSIGNER" verify --verbose --print-certs "$APK")
+          echo "$CERT_OUT"
+          if echo "$CERT_OUT" | grep -qi "CN=Android Debug"; then
+            echo "ERROR: Release APK is signed with a Debug certificate!" >&2
+            exit 1
+          fi
+          sha256sum "$APK"
+
+      - name: Upload Signed Release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Test-Yourself-Release-APK
+          if-no-files-found: error
+          path: app/build/outputs/apk/release/app-release.apk
+
+      - name: Cleanup temporary release keystore
+        if: always()
+        run: rm -f my-upload-key.jks

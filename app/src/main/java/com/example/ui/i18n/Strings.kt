@@ -1,6 +1,7 @@
 package com.example.ui.i18n
 
 import com.example.model.AppLanguage
+import java.util.Locale
 
 object Strings {
     fun optionMarker(index: Int, language: AppLanguage): String {
@@ -17,14 +18,14 @@ object Strings {
         val s = seconds.coerceAtLeast(0L)
         val m = s / 60
         val rem = s % 60
-        return String.format("%02d:%02d", m, rem)
+        return String.format(Locale.US, "%02d:%02d", m, rem)
     }
 
     fun formatNum(value: Double): String {
         return if (value == value.toLong().toDouble()) {
             value.toLong().toString()
         } else {
-            String.format("%.2f", value).trimEnd('0').trimEnd('.')
+            String.format(Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
         }
     }
 

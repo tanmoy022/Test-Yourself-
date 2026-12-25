@@ -25,7 +25,8 @@ object ExamScorer {
         }
     }
 
-    fun round2(value: Double): Double = (value * 100.0).roundToInt() / 100.0
+    fun round2(value: Double): Double =
+        if (value.isFinite()) (value * 100.0).roundToInt() / 100.0 else 0.0
 
     fun scoreDraft(
         draft: ExamDraft,

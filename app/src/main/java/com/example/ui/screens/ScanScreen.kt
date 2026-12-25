@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.TextSnippet
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -42,7 +43,6 @@ import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.TextSnippet
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -89,6 +89,7 @@ import com.example.ui.state.ScanUiState
 import com.example.ui.theme.LocalAppPalette
 import com.example.ui.theme.MonoNumericStyle
 import java.io.File
+import java.util.Locale
 
 @Composable
 fun ScanScreen(
@@ -274,7 +275,7 @@ fun ScanScreen(
                         .height(48.dp)
                         .testTag("scan_paste_text_button")
                 ) {
-                    Icon(Icons.Rounded.TextSnippet, contentDescription = null, tint = palette.primary, modifier = Modifier.size(18.dp))
+                    Icon(Icons.AutoMirrored.Rounded.TextSnippet, contentDescription = null, tint = palette.primary, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
                         Strings.t(language, "পেস্ট / টাইপ প্রশ্ন ও উত্তর (BN & EN)", "Paste / Type Q&A Text (BN & EN)"),
@@ -452,7 +453,7 @@ fun ScanScreen(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.TextSnippet,
+                            imageVector = Icons.AutoMirrored.Rounded.TextSnippet,
                             contentDescription = null,
                             tint = palette.textMuted,
                             modifier = Modifier.size(36.dp)
@@ -594,7 +595,7 @@ private fun ScanPageQueueCard(
                 text = buildString {
                     append("${page.rotationDegrees}°")
                     if (page.enhanced) append(" · Enhanced")
-                    append(" · Ink -${String.format("%.1f", page.penMarksFilteredPercent)}%")
+                    append(" · Ink -${String.format(Locale.US, "%.1f", page.penMarksFilteredPercent)}%")
                 },
                 style = MonoNumericStyle.copy(fontSize = 10.sp),
                 color = palette.primary,

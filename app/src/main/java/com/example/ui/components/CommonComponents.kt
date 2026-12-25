@@ -26,12 +26,13 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.DocumentScanner
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Quiz
 import androidx.compose.material.icons.rounded.Analytics
@@ -40,7 +41,6 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Quiz
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -75,6 +75,7 @@ import com.example.ui.state.AppRoute
 import com.example.ui.theme.AppPalette
 import com.example.ui.theme.LocalAppPalette
 import com.example.ui.theme.MonoNumericStyle
+import java.util.Locale
 
 @Composable
 fun TestYourselfTopBar(
@@ -224,7 +225,7 @@ fun TestYourselfBottomBar(
     val tabs = listOf(
         NavTab(AppRoute.Home, Strings.tabHome(language), Icons.Rounded.Home, Icons.Outlined.Home, "nav_home"),
         NavTab(AppRoute.Scan, Strings.tabScan(language), Icons.Rounded.DocumentScanner, Icons.Outlined.DocumentScanner, "nav_scan"),
-        NavTab(AppRoute.Bank(), Strings.tabBank(language), Icons.Rounded.MenuBook, Icons.Outlined.MenuBook, "nav_bank"),
+        NavTab(AppRoute.Bank(), Strings.tabBank(language), Icons.AutoMirrored.Rounded.MenuBook, Icons.AutoMirrored.Outlined.MenuBook, "nav_bank"),
         NavTab(AppRoute.ExamHub, Strings.tabExam(language), Icons.Rounded.Quiz, Icons.Outlined.Quiz, "nav_exam"),
         NavTab(AppRoute.Stats, Strings.tabStats(language), Icons.Rounded.Analytics, Icons.Outlined.Analytics, "nav_stats")
     )
@@ -409,7 +410,7 @@ fun SettingsAppearanceSheet(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         presets.forEach { preset ->
                             val selected = settings.defaultWrongPenalty == preset
-                            val label = if (preset == 0.0) "0" else "−${String.format("%.2f", preset)}"
+                            val label = if (preset == 0.0) "0" else "−${String.format(Locale.US, "%.2f", preset)}"
                             Surface(
                                 shape = RoundedCornerShape(14.dp),
                                 color = if (selected) palette.primary else palette.elevated,

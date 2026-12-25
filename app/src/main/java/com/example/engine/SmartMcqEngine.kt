@@ -4,6 +4,7 @@ import com.example.model.DraftMcq
 import com.example.model.ScanSourceType
 import com.example.model.ValidationCheck
 import com.example.model.ValidationReport
+import java.util.Locale
 import java.util.UUID
 import kotlin.random.Random
 
@@ -332,19 +333,19 @@ object SmartMcqEngine {
         while (idx < lines.size) {
             val rowCells = splitTableRow(lines[idx])
             if (rowCells.size >= 2) {
-                val blockStart = idx
+                val localConsumed = mutableListOf<Int>()
                 val rows = mutableListOf<List<String>>()
                 while (idx < lines.size) {
                     val trimmed = lines[idx].trim()
                     if (trimmed.matches(Regex("""^[\|\-\s:+]+$"""))) {
-                        consumed += idx
+                        localConsumed += idx
                         idx++
                         continue
                     }
                     val cells = splitTableRow(lines[idx])
                     if (cells.size >= 2) {
                         rows += cells
-                        consumed += idx
+                        localConsumed += idx
                         idx++
                     } else {
                         break
@@ -354,6 +355,7 @@ object SmartMcqEngine {
                     val header = rows.first()
                     val dataRows = rows.drop(1)
                     if (dataRows.isNotEmpty()) {
+                        consumed.addAll(localConsumed)
                         val valueColIndex = 1
                         val peers = dataRows.mapNotNull { it.getOrNull(valueColIndex)?.trim() }.filter { it.isNotBlank() }.distinct()
                         val colHeaderKey = header.getOrNull(0).orEmpty().ifBlank { "Item" }
@@ -403,9 +405,6 @@ object SmartMcqEngine {
                                 tablePeers = peers
                             )
                         }
-                    } else {
-                        // Rollback consumption if single row header only
-                        consumed.remove(blockStart)
                     }
                 }
             } else {
@@ -518,7 +517,7 @@ object SmartMcqEngine {
                 val suffix = answer.replace(cleanNum, "").trim()
                 val numDistractors = offsets.map { off ->
                     val v = parsed + off
-                    val numStr = if (isInt) v.toInt().toString() else String.format("%.2f", v)
+                    val numStr = if (isInt) v.toInt().toString() else String.format(Locale.US, "%.2f", v)
                     if (suffix.isNotEmpty()) "$numStr $suffix" else numStr
                 }
                 return (listOf(answer) + numDistractors).shuffled(Random(answer.hashCode() + 7)) to false
@@ -712,27 +711,35 @@ object SmartMcqEngine {
     ): Int? {
         if (printedAnswerLine.isNullOrBlank()) return null
         val cleaned = printedAnswerLine.trim()
-        val firstToken = cleaned.firstOrNull()?.uppercaseChar()?.toString().orEmpty()
         val letterMap = mapOf(
             "A" to 0, "B" to 1, "C" to 2, "D" to 3,
             "ক" to 0, "খ" to 1, "গ" to 2, "ঘ" to 3
         )
-        if (cleaned.length <= 3 && letterMap.containsKey(firstToken)) {
-            return letterMap[firstToken]
+        // Exact text match first so answers like "Carbon" or "Berlin" never mis-match letter C/B
+        val exactTextMatch = options.indexOfFirst { it.second.equals(cleaned, ignoreCase = true) }
+        if (exactTextMatch >= 0) return exactTextMatch
+
+        // Exact single-letter marker (e.g. "A", "(B)", "ক)", "C.")
+        val markerOnlyMatch = Regex("""^\(?([A-Da-dকখগঘ])[\).:\]]?$""").find(cleaned)
+        if (markerOnlyMatch != null) {
+            letterMap[markerOnlyMatch.groupValues[1].uppercase(Locale.US)]?.let { return it }
         }
-        val markerMatch = Regex("""^\(?([A-Da-dকখগঘ])[\).:\]]?""").find(cleaned)
-        if (markerMatch != null) {
-            letterMap[markerMatch.groupValues[1].uppercase()]?.let { return it }
+
+        // Prefix marker with mandatory separator followed by text (e.g. "A) Mars", "গ. পদ্মা")
+        val markerPrefixMatch = Regex("""^\(?([A-Da-dকখগঘ])[\).:\]]\s*(.+)$""").find(cleaned)
+        if (markerPrefixMatch != null) {
+            letterMap[markerPrefixMatch.groupValues[1].uppercase(Locale.US)]?.let { return it }
         }
-        val textMatch = options.indexOfFirst { it.second.equals(cleaned, ignoreCase = true) }
-        return if (textMatch >= 0) textMatch else null
+
+        return null
     }
 
     private fun inferSubject(text: String, fallback: String): String {
-        val l = text.lowercase()
+        val l = text.lowercase(Locale.US)
+        val hasPhWord = Regex("""\bph\b""").containsMatchIn(l)
         return when {
             l.contains("force") || l.contains("newton") || l.contains("volt") || l.contains("planet") || l.contains("বল") || l.contains("একক") -> "Physics"
-            l.contains("element") || l.contains("atom") || l.contains("ph") || l.contains("মৌল") || l.contains("রসায়ন") -> "Chemistry"
+            l.contains("element") || l.contains("atom") || hasPhWord || l.contains("মৌল") || l.contains("রসায়ন") -> "Chemistry"
             l.contains("derivative") || l.contains("equation") || l.contains("profit") || l.contains("গণিত") -> "Mathematics"
             l.contains("cell") || l.contains("mitochondria") || l.contains("জীববিজ্ঞান") -> "Biology"
             l.contains("accounting") || l.contains("equity") || l.contains("হিসাব") -> "Accounting"

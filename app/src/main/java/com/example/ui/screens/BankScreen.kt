@@ -114,12 +114,18 @@ fun BankScreen(
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                val json = onExportBackup()
-                runCatching {
-                    context.contentResolver.openOutputStream(uri)?.use { out ->
-                        out.write(json.toByteArray(Charsets.UTF_8))
-                    }
+                val res = runCatching {
+                    val json = onExportBackup()
+                    val out = context.contentResolver.openOutputStream(uri)
+                        ?: error("Unable to open destination file")
+                    out.use { it.write(json.toByteArray(Charsets.UTF_8)) }
                 }
+                val msg = if (res.isSuccess) {
+                    Strings.t(language, "JSON ব্যাকআপ সংরক্ষিত হয়েছে", "JSON backup exported successfully")
+                } else {
+                    Strings.t(language, "ব্যাকআপ সংরক্ষণে ত্রুটি: ${res.exceptionOrNull()?.message}", "Export failed: ${res.exceptionOrNull()?.message}")
+                }
+                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -129,11 +135,16 @@ fun BankScreen(
     ) { uri ->
         if (uri != null) {
             scope.launch {
-                val content = runCatching {
+                val res = runCatching {
                     context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                }.getOrNull()
+                        ?: error("Unable to read selected file")
+                }
+                val content = res.getOrNull()
                 if (!content.isNullOrBlank()) {
                     onImportBackup(content)
+                } else {
+                    val msg = Strings.t(language, "ফাইলটি খালি বা পড়া যায়নি", "Selected file is empty or unreadable")
+                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
         }
